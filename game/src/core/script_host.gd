@@ -392,7 +392,7 @@ func op_caption(ins: Dictionary) -> void:
 func op_join(ins: Dictionary) -> void:
 	if in_battle():
 		return
-	Game.join_party(arg(ins, 0) & 0xffff, arg(ins, 1) & 0xffff, arg(ins, 2) & 0xffff)
+	await Game.join_party(arg(ins, 0) & 0xffff, arg(ins, 1) & 0xffff, arg(ins, 2) & 0xffff, _warehouse_overflow)
 
 
 ## op 0x3d (0x4143c2): item (ids above 0x67 ignored), level (0 / 0xffff = by the party's level,
@@ -432,6 +432,10 @@ func op_get_item(ins: Dictionary) -> void:
 func receive_item(iid: int, lvl: int, xp: int) -> void:
 	if Game.add_item(iid, lvl, xp) or Game.is_stack_item(iid):
 		return
+	await _warehouse_overflow(iid, lvl, xp)
+
+
+func _warehouse_overflow(iid: int, lvl: int, xp: int) -> void:
 	await MsgBox.ok(ui, "仓库已满。\n请卖掉一个道具。")
 	await ShopWindow.warehouse_full(ui, iid, lvl, xp)
 

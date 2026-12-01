@@ -25,7 +25,7 @@ Evidence = addresses in `wg2025/wagan.wa`. Decompilation with Ghidra headless: `
 * 0x20: GS+0x11 = (GS+0x11 & 0xf0) | v; v==0xff clears bit 4 + low nibble (portrait-override story bits).
 * 0x6a: game over (GHAI #7) → title. 0x0e (battle): game over. 0x49: battle finished (leave turn loop).
 * 0x3a/0x37 resources: kind 0 gold (GS+0xc u32 ≤ 9,999,999), 1 GS+6 byte, 2 GS+0x12 (0..100); op 0 set 1 add 2 sub.
-* 0x3b join(pid, mode, arg) → 0x40c28c: membership = person byte +0x2a (0 member, 0xff not).
+* 0x3b join(pid, mode, arg) → 0x40c28c / 0x4d5000. Mode 0 rebuilds a recruit from base data, levels them and assigns default weapon and armour. Mode 1 keeps the current record. Leave clears and returns the three equipment records, with the sell window handling warehouse overflow, before setting membership at person byte +0x2a (0 member, 0xff non-member).
   mode 0: level up to min(avg level of members among persons 0..25 + arg, 70); class tier by level (≥20, ≥40);
   mode 0xff/0xffff: leave, equipment back to the bag.
 * 0x71 special_func (table 0x43646b): 0/4 → EV[4088] = rand(EV[4088]) (u32 @0x55efe0); 5 → Niuniu.wa[0] = EV[2699];
