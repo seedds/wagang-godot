@@ -952,6 +952,8 @@ func unit_fell(u: BUnit) -> void:
 ## the only ones).
 func unit_defeated(u: BUnit) -> void:
 	Mem.set_ev(10, 1)
+	if u.state != BUnit.STATE_ON_MAP:
+		return
 	await st.unit_ops.remove_unit(u, false)
 	st.unit_died.emit(u)
 

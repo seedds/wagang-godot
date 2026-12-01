@@ -206,7 +206,7 @@ func op_test_random(ins: Dictionary) -> bool:
 
 
 func op_data_transfer(ins: Dictionary) -> void:
-	DataTransfer.run(self, ins)
+	await DataTransfer.run(self, ins)
 
 
 # ------------------------------------------------------------------ timing / screen
@@ -665,9 +665,14 @@ func op_set_weather(ins: Dictionary) -> void:
 		await ui.video.play(name)
 
 
-## ops 0x36/0x38 outside a battle: person attributes only.
+## 0x36 outside battle has no unit lookup, so attr 7 compares the missing-slot value 0xff.
 func op_test_attr(ins: Dictionary) -> bool:
-	return Game.compare(PersonAttrs.get_attr(arg(ins, 0), arg(ins, 1)), arg(ins, 2), arg(ins, 3))
+	var pid := arg(ins, 0)
+	var attr := arg(ins, 1)
+	if not PersonAttrs.can_test_attr(pid, attr):
+		return false
+	var value := 0xff if attr == 7 else PersonAttrs.get_attr(pid, attr)
+	return Game.compare(value, arg(ins, 2), arg(ins, 3))
 
 
 func op_set_attr(ins: Dictionary) -> void:

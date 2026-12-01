@@ -32,6 +32,7 @@ static func field_addr(field: int, id: int) -> int:
 		1:
 			return Mem.BYTEVARS + id
 		2:
+			# 0x4d0730 uses the raw first PID match (0x43e4d6), including state 0.
 			var s := BUnit.slot_of(id)
 			if s < 0:
 				return -1
@@ -71,8 +72,9 @@ static func run(host: ScriptHost, ins: Dictionary) -> void:
 		Mem.set_ev(evi, read_field(field, id))
 	else:
 		write_field(field, id, Mem.ev(evi))
-		host._after_poke(field_addr(field, id))
-		host.on_field_written(field, id)
 		# 0x4d0653: after a write (dir byte 1) to field 33, a battle unit's HP, 0x4d678c checks that unit
+		# before the refresh can discard the sprite used by the retreat animation.
 		if dir & 0xff == 1 and field & 0xff == 33:
 			await host.unit_hp_written(id)
+		host._after_poke(field_addr(field, id))
+		host.on_field_written(field, id)

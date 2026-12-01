@@ -1,7 +1,12 @@
 class_name PersonAttrs
 extends RefCounted
-## Person attribute ids (0x406d87 / 0x406f54) used by ops 0x36/0x38 outside battles:
+## Person attribute ids (0x406d87 / 0x406f54):
 ## 0-4 stat words, 5 base MaxHP, 6 base MaxMP, 9 level, 10-14 raw abilities, 15 item stack count.
+
+## 0x4113e6: op 0x36 accepts base stats, unit HP, and consumable stack counts.
+static func can_test_attr(pid: int, attr: int) -> bool:
+	return pid >= 0 and pid <= 0x400 and ((attr >= 0 and attr <= 7) or (attr == 15 and Game.is_stack_item(pid)))
+
 
 static func get_attr(pid: int, attr: int) -> int:
 	if attr == 15:

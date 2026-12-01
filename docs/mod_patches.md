@@ -494,7 +494,7 @@ Differences the review of 2026-10-14 found by reading the decompile; each is por
 not ported.
 
 42. **Op 0x78 writing a unit's HP** (field 33) runs 0x4d678c (0x4d0653): HP 0 or less (signed) is a script kill
-    0x4121b0, EV[10] = 1 and RemoveUnit at once. **Done** (`ScriptHost.unit_hp_written`, `t_battle`).
+    0x4121b0, EV[10] = 1 and any on-map retreat completes before the VM continues. **Done** (`ScriptHost.op_data_transfer`, `BattleStage.unit_hp_written`, `t_battle`).
 43. **Buff and debuff percentages from EV[3000..3003]**: mod code in a .text gap at 0x44d158, not in the site table;
     see rules.md §2.2. **Done** (`BUnit._buffed`, `t_rules`).
 44. **Grade of a level-up without the jitter, and Promote**: 0x4072fc's ≥ 70 test reads a stale class pointer, so
@@ -946,7 +946,7 @@ Notation used below:
 | 0x411421 | 0x4112e9 op 0x36 test_attr, attr 7 (unit HP) | call 4d3197 (unit address helper, replaces imul/add) | test_attr attr 7 | PORTED | battle/battle_attrs.gd:21-26 (no unit → 0xff) |
 | 0x41211b | 0x412006 op 0x38 set_attr, attr 7 op 2 (HP −= v saturating) | call 4d3197 (helper) | set_attr unit HP | PORTED | battle_attrs.gd:39-50 |
 | 0x412170 | set_attr: after attr 7, unit HP ≤ 0 → kill 0x4121b0 | call 4d3197 (helper) | set_attr kill | PORTED | battle_attrs.gd:45-50 |
-| 0x4121b5 | 0x4121b0 script kill helper (→ 0x441744(0,0)) | call 4d67b8: EV[10] = 1 before the kill | "a unit fell" signal for the S_23..S_57 sections "合并所有HP0撤退" | PORTED | battle_attrs.gd `set_attr`, battle_unit_ops.gd op 0x4d and op 0x78 field 33 (`ScriptHost.unit_hp_written`, 0x4d0653 → 0x4d678c, signed HP ≤ 0) → battle_actions.gd `unit_defeated`: EV[10] = 1, then RemoveUnit (no blinks or SE of its own) |
+| 0x4121b5 | 0x4121b0 script kill helper (→ 0x441744(0,0)) | call 4d67b8: EV[10] = 1 before the kill | "a unit fell" signal for the S_23..S_57 sections "合并所有HP0撤退" | PORTED | `BattleActions.unit_defeated` sets EV[10] even for hidden units and only removes units on the map. Called by `BattleAttrs.set_attr` for attr 7, op 0x4d, and `BattleStage.unit_hp_written` for op 0x78 field 33 (0x4d0653 → 0x4d678c, signed HP ≤ 0). The VM awaits completion of the retreat. |
 | 0x413a87 | 0x413a57 op 0x16 info | data ref: chronicle buffer object 0x4d1050 (+0xc buffer, length EV[4094]) | 史录 chronicle | PORTED | core/script_host.gd:283-290, core/game.gd `add_history`, ui/history_window.gd |
 | 0x413aa1 | op 0x16, category byte EV[4095] == 0xff | call 4d1679: replace the chronicle entry whose leading number equals the text's number; text that is only the number deletes the entry; **no entry → nothing added** | 史录 replace | PORTED | core/game.gd `add_history` (no match → nothing) |
 | 0x413adc | op 0x16, category ≠ 0 | call 4d0f9b (strlen): append "&"+cat+text unconditionally (until 0x56b800), length += len+2 | 史录 append | PORTED | game.gd `add_history` (appends duplicates) |

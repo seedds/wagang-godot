@@ -644,11 +644,11 @@ func person_id_by_name(n: String) -> int:
 
 ## Text substitution hook (engine 0x4179a5). Plain pass-through for now.
 # ------------------------------------------------------------------ resources (EEX 0x3a / 0x37)
-## kind 0 = gold (GS+0xc), kind 2 = 0..100 value at GS+0x12, kind 1 = byte GS+6 (0x418c70).
+## 0x37 reads gold, the byte at GS+7 halved (0x40d28f), or the byte at GS+0x12.
 func get_resource(kind: int) -> int:
 	match kind:
 		0: return gold
-		1: return Mem.r8(Mem.GS + 6)
+		1: return Mem.r8(Mem.GS + 7) >> 1
 		2: return Mem.r8(Mem.GS + 0x12)
 	return 0
 

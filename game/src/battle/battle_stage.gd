@@ -484,9 +484,13 @@ func on_field_written(_field: int, _id: int) -> void:
 
 
 func unit_hp_written(pid: int) -> void:
+	# 0x4d6790 uses the same raw PID lookup as the 0x78 field address.
 	var s := BUnit.slot_of(pid)
 	if s >= 0 and Mem.r32s(Mem.unit_addr(s) + 0x10) <= 0:
-		await actions.unit_defeated(units[s])
+		var u := units[s]
+		if u.state == BUnit.STATE_ON_MAP:
+			u.extra["dying"] = true
+		await actions.unit_defeated(u)
 
 
 ## 0x40b922: the scene object (0x4ac63c) is in mode 3, i.e. from change_scene 3 (the battlefield) on. Before it
@@ -685,12 +689,9 @@ func op_test_units_in_area(ins: Dictionary) -> bool:
 	return Game.compare(cnt, arg(ins, 1), arg(ins, 2))
 
 
-## op 0x36: attribute test of a person/unit (attr ids per op 0x38 table).
+## op 0x36: test a base stat, unit HP, or a consumable stack count.
 func op_test_attr(ins: Dictionary) -> bool:
-	var v := BattleAttrs.get_attr(self, arg(ins, 0), arg(ins, 1))
-	if v < 0:
-		return false
-	return Game.compare(v, arg(ins, 2), arg(ins, 3))
+	return BattleAttrs.test_attr(self, arg(ins, 0), arg(ins, 1), arg(ins, 2), arg(ins, 3))
 
 
 func op_set_attr(ins: Dictionary) -> void:
