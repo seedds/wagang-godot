@@ -40,7 +40,7 @@ uniform float grey = 0.0;
 uniform float flash = 0.0;
 uniform vec3 flash_color = vec3(1.0);
 void fragment() {
-	vec4 c = texture(TEXTURE, UV) * COLOR;
+	vec4 c = COLOR;
 	float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
 	c.rgb = mix(c.rgb, vec3(l * 0.85), grey);
 	c.rgb = mix(c.rgb, flash_color, flash);
