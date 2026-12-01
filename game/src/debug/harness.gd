@@ -22,6 +22,7 @@ static func autoslot() -> int:
 
 func boot(main: Node) -> bool:
 	if OS.get_environment("WG_SEED") != "":
+		Rules.use_scene_clock = false
 		Rules.rng.seed = int(OS.get_environment("WG_SEED"))     # the same rolls on every run (comparing two builds)
 	var autosave := OS.get_environment("WG_AUTOSAVE") != ""
 	if autosave and autoslot() < main.SAVE_SLOTS:

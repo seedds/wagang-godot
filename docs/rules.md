@@ -190,8 +190,12 @@ whose learn level for the class equals the new level: "学会了策略「%s」�
 * Fruits (types 70..74, 0x41d120): stat_word += value (≤9999), raw ability += value (≤100).
 
 ### 2.3 RNG [C]
-`rand(n)` 0x47fb13: MSVC rand() % n (n<2 → 0). `chance(p)` 0x47fb32: rand(100) < p.
-(Alternative deterministic mode when [0x55ad00]≠0: LCG s=(s*0x204fb+0x392)%0x2e7.)
+On the normal path (`[0x55ad00] == 0`), `rand(n)` at 0x47fb13 returns 0 for n < 2 and preserves the state.
+Otherwise 0x47fae7 advances the 32-bit state at 0x48ecd4 as `s = (s * 0x41c64e6d + 0x3039) & 0xffffffff`
+and returns `((s >> 16) & 0x7fff) % n` through the caller. `chance(p)` at 0x47fb32 uses `rand(100) < p`.
+The original starts with seed 0. Town entry seeds from 50 ms ticks and battle entry from milliseconds modulo
+0x7fffffff. The port uses its monotonic clock at these entries. The debug harness keeps a single sequence
+across scenes when `WG_SEED` is set. For the alternate mode see the two 0x47fb14 / 0x47fb37 rows in mod_patches.md.
 
 ---------------------------------------------------------------------------------------------------
 ## 3. Battle units [C]

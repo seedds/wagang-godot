@@ -338,6 +338,7 @@ func open_menu() -> void:
 
 func op_change_scene(ins: Dictionary) -> void:
 	var mode := arg(ins, 0)
+	Rules.seed_scene(mode)
 	Mem.w8(Addr.SCENE_MODE, mode)        # scene object {mode, value}: mode 3 = the battlefield (0x40b922)
 	if mode == 3:
 		combat_actor_pid = -1             # 0x44d7b3 resets the battle script context
@@ -839,6 +840,7 @@ func _apply_restore() -> void:
 	_restore = {}
 	if d.get("kind", "") != "battle":
 		return
+	Rules.seed_scene(Mem.r8(Addr.SCENE_MODE))
 	BUnit.gen += 1      # the units came back with the memory: the occupancy caches (Skills, unit_at) are stale
 	vm.scene = int(d.get("scene", 0))
 	turn = int(d.get("turn", 1))

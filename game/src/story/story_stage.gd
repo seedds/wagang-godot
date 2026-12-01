@@ -259,6 +259,7 @@ func _dialog_top(pid: int) -> bool:
 ## mode 1 (0x433310 → 0x43327a).
 func op_change_scene(ins: Dictionary) -> void:
 	var mode := arg(ins, 0)
+	Rules.seed_scene(mode)
 	var val := 0
 	match mode:
 		0: val = arg(ins, 1)
@@ -506,6 +507,7 @@ func _apply_restore() -> void:
 		return
 	vm.scene = int(d.get("scene", 0))
 	var mode := int(d.get("scene_kind", -1))
+	Rules.seed_scene(mode)
 	if mode >= 0 and mode != 3:
 		scene_kind = mode
 		scene_image = int(d.get("scene_image", 0))

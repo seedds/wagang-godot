@@ -1031,7 +1031,7 @@ MovePoints(person) = min(class.move + EquipBonus(7), 255) + 1 when: person[dyn7]
 
 ##### B2 E. Level-up changes (0x4073b8) — sites 0x4073c9, 0x407471, 0x407492 [C]
 Per LevelUp(n) call, in this order:
-1. `bonus_stat = rand(5)` (MSVC rand % 5, drawn for every person — keeps RNG parity).
+1. `bonus_stat = rand(5)` (the normal 15-bit sample modulo 5, drawn for every person — keeps RNG parity).
 2. For i in 0..6: g = class growth; i ≤ 4: jitter for members (+0x2a == 0) when the bonus counter is 0, grade, counter
    (as the port does). i ∈ {5, 6}: if person+0x2a == 0 (party member) and mp_base ≠ 1:
    `g −= penalty(i)` (signed; may go negative and then lowers the base), where penalty (0x4d806a):
@@ -2019,7 +2019,7 @@ design) · N/A 17 · FALSE 2. At the audit: PORTED 9 · PARTIAL 2 · MISSING 25.
 | 0x479c31 | 0x479bf1: hides the floating windows (info window, overview, map) at phase changes (callers 0x44ec24, 0x44f012) | the freed bytes now also ShowWindow([0x4d1050] = 历史情报 text panel, SW_HIDE) | none (modal in practice) | N/A | port windows are modal |
 | 0x47c8b6 | 0x47c883: dirty-rect bookkeeping of a drawing surface; immediate mode ([0x4bc018] == 0) blits at once via 0x47c966 | jmp 0x4d418e: first InvalidateRect(whole client of [0x4bbec0], FALSE) (0x4d41a6), then 0x47c966 | forces WM_PAINT so the mod's paint-hook overlays (duel portraits 0x4d4315) are redrawn | N/A | Win32 repaint plumbing |
 | 0x47ca76 | 0x47c966: blit of a surface to its window (BitBlt 0x47f41b) | jmp 0x4d4f20: while [0x4cf61c] ≠ 0 (only during duel op 0x62 = 0x4490da, set/cleared at 0x406d52) TransparentBlt the two 80×80 sge 2301+face duel portraits [0x4cf600]/[0x4cf604] at ([0x4cf60c],[0x4cf610]) / ([0x4cf614],[0x4cf618]) over the blitted image | duel portraits stay in colour over the result screen | PORTED | duel_layer.gd:768 draws both small portraits in colour every frame, also after result() (:683) greys the loser sprite |
-| 0x47fb14 | 0x47fb13 rand(n) = MSVC rand() % n | jmp 0x4d966f: if [0x55ad00] ≠ 0 a deterministic sequence (r = s % (n+1); s = (s + r) % 100) | — | N/A | dead: [0x55ad00] is written only at 0x4dbe82 from checkbox 1007 of 环境设定, which the KANKYOU template does not contain (GetDlgItem → NULL → 0); no script writes 0x55ad00. Port rules.gd:9 = plain rand, matching the shipped behaviour |
+| 0x47fb14 | 0x47fb13 rand(n) uses the 15-bit sample from 0x47fae7 modulo n for n ≥ 2 | jmp 0x4d966f: if [0x55ad00] ≠ 0 a deterministic sequence (r = s % (n+1); s = (s + r) % 100) | — | N/A | dead: [0x55ad00] is written only at 0x4dbe82 from checkbox 1007 of 环境设定, which the KANKYOU template does not contain (GetDlgItem → NULL → 0); no script writes 0x55ad00. Port: Rules.rand uses the normal 32-bit state update and 15-bit sample (rules.md §2.3) |
 | 0x47fb37 | 0x47fb32 chance(p) = rand(100) < p | jmp 0x4d96bd: if [0x55ad00] ≠ 0 LCG s = (s·0x204fb + 0x392) % 0x2e7, true iff p·0x2e6 ≥ s·100 | — | N/A | dead (as above); port rules.gd:15 |
 | 0x483bdc | 0x483bb8: CRT __heap_init (HeapCreate + small-block heap 0x483ea0) | `mov [0x4d0048], edx; add [0x4d004c], edx`: takes the 72-byte person table (1024 × 0x48) from the heap region and stores its base | mod person table allocation | N/A | port: mem.gd:10/16 places the table at 0x01000000 with the pointer at 0x4d0048 |
 | 0x483be2 | same | `add [0x4d004c], 0x12000` (end of the 0x12000-byte table; 0x4d004c is not read by code) | same | N/A | as above |
