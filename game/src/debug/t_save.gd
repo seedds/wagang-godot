@@ -17,6 +17,11 @@ func run() -> void:
 	Game.save_dir = "user://test/saves/"
 	DirAccess.make_dir_recursive_absolute(Game.save_dir)
 	Game.new_game_state()
+	var text_addr := Addr.TITLE_TEXT
+	Mem.w_str(text_addr, "无丂")
+	_check(Mem.r16(text_addr) == 0xdece and Mem.r16(text_addr + 2) == 0x4081 and Mem.r8(text_addr + 4) == 0,
+			"GBK extended character writes its original two bytes")
+	_check(Mem.str_at(text_addr) == "无丂", "GBK extended character reads back")
 	Game.join_party(0, 1)
 	Game.gold = 1234
 	Mem.w_str(Addr.TITLE_TEXT, "第二章")
