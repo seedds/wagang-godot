@@ -429,6 +429,8 @@ h = min(h, 100)
 ```
 
 ### 5.4 Strategy result application (0x4224a8; per-target code byte ctx+0x255+i, table 0x422e14/0x422dc8) [C]
+For 毒烟, 瘴雾, 陷阱 and 濠壑, the engine rolls for status at 0x42363d, then independently rolls for HP damage at 0x43bff1. It records both outcomes for each target before applying them. A surviving target can take damage alone, receive the status alone, receive both, or escape both.
+
 Buff/debuff ops go through 0x420cb2(op, unit) → BuffStep(stat, up) 0x43f98e; status ops through 0x420e25(op, unit).
 | code | strategies | effect |
 |---|---|---|
