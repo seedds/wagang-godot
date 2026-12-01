@@ -1095,6 +1095,9 @@ All tests return false outside battle (screen mode 0x4ac63c ≠ 3, 0x40b922).
 | 0x42 / 0x43 | — | see eex.md (victory/defeat flags, boss R+0x3d06 / leader R+0x3d0a from op 0x45) |
 
 #### 10.6.1 Unit ops
+
+**Retained port behavior for S_44 血手飞钹.** The original and port scripts specify the same corners, `(14,16)` and `(22,14)`, in all 70 affected mode-2 `0x4d` instructions. The original checks the starting row against the ending row at `0x45ae18` and skips the loop because 16 exceeds 14. The Godot port keeps its endpoint normalization. When the event branch fires, eligible units in columns 14–22 and rows 14–16 inclusive receive the attack, defence, spirit, agility and morale debuffs. This decision applies to the observed S_44 behavior.
+
 "Unit of person p" = first unit index i in 0..114 with U[i].person == p (0x456079 requires state ≠ 0).
 | op | args | semantics |
 |---|---|---|
