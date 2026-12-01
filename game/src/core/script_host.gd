@@ -461,10 +461,8 @@ func op_test_resource(ins: Dictionary) -> bool:
 	return Game.compare(Game.get_resource(arg(ins, 0)), arg(ins, 1), arg(ins, 2))
 
 
-## op 0x3e (0x416319): equipment codes as in Person.equip_code (0xffff → 0), 0 leaves the slot alone.
-## In a battle the person must be on the field and codes above 0x67 are ignored (0x4429f9); outside a
-## battle a weapon code of 1 takes off every slot that has a code (the original tests the weapon code
-## for all three).
+## op 0x3e (0x416319): 0xffff becomes 0, which leaves the slot alone. In battle the person must be deployed
+## and codes above 0x67 are ignored (0x4429f9). Town equipment checks the weapon code for removal in every slot.
 func op_set_equipment(ins: Dictionary) -> void:
 	var pid := arg(ins, 0)
 	var p := Game.person(pid)
@@ -482,7 +480,11 @@ func op_set_equipment(ins: Dictionary) -> void:
 		var c: int = codes[i]
 		if c == 0 or (battle and c > 0x67):
 			continue
-		p.equip_code(i, 1 if not battle and codes[0] == 1 else c, lvls[i] & 0xff)
+		var lvl: int = lvls[i] & 0xff
+		if battle:
+			p.equip_code(i, c, lvl)
+		else:
+			p.equip_town_code(i, c, lvl, codes[0])
 	on_field_written(0x2e, pid)
 
 

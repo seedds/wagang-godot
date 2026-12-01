@@ -267,6 +267,8 @@ func strikes(att: BUnit, def: BUnit, step := false) -> bool:
 	# 攻防 tests, and the target list at +0x10 (0xff after the last)
 	Mem.w8(0x4927f0, att.slot)
 	Mem.w8(0x4927f1, def.slot)
+	if att.slot < 35:
+		st.combat_actor_pid = att.pid    # 0x40638f, player and friendly slots
 	var code := area_code(att)
 	var targets: Array[BUnit] = [def]
 	targets.append_array(secondary_targets(att, def, code))
@@ -1230,6 +1232,7 @@ const REPEATED_HANDLERS := ["damage", "status"]
 
 
 func cast(u: BUnit, s: int, target: Vector2i) -> void:
+	st.combat_actor_pid = u.pid    # 0x42533e
 	var sd := Game.strategy(s)
 	var cost := strategy_cost(u, s)
 	face(u, target)

@@ -1479,7 +1479,8 @@ other group in the 3×3 (0x4d7efa; 六军镜·阴阳 has 0).
   ticks, 2+post, 0, 1 (armour), SE 13, "武器等级上升！" / "护具等级上升！"; always the 240×96 panel "<item> Lv N",
   "<name> 装备中", "攻击|精神|防御 +before -> +after" (10 ticks, then 4 s a click ends).
 * op 0x3d get_item (0x4143c2): "得到了%s！" (timed box) before the item goes in, in battles too, where the flag first
-  lets the unit cheer (SE 8), SE 14 and the icon rise over it. Stacks up to 255 ("注意！%s的数量已达到上限！" once full);
+  lets the unit cheer (SE 8), SE 14 and the icon rise over it. Selectors 0x400–0x402 use the current unit,
+  while 0x403 uses the recorded attacker or strategy caster at 0x4b5df0+4. Stacks up to 255 ("注意！%s的数量已达到上限！" once full);
   a full warehouse: "仓库已满。\n请卖掉一个道具。" and the 卖出 window with the item as row 200 (selling a piece makes
   room for it, selling it gets its price).
 * op 0x59 rewards (0x41688b): gold = party level × 100 + 700 + base. The reward screen (BGM track 9; "作战结束",

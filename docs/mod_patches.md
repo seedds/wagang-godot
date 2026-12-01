@@ -762,9 +762,8 @@ selects kinds 0 and 1; an owner of kind 2/3 selects kinds 2 and 3. F1d uses the 
   0x4d8985), 0x37 防御↑). Dormant: no script sets 0x55ac40.
 - **F1f class 42 雄师 (family 16)** (in-.text 0x427025 → 0x4d3f88): own-side targets get buff byte U+0x1c (士气) = 6. Xben 0x10, then 0x25.
   Holders: 尉迟恭 (pid 3, party), 杨林, 杨素, 定彦平, 张善相, and anyone whose class becomes 42.
-- Side effect [G-minor]: 0x418c99 sets the strategy ctx caster and the "current unit" pid (0x4b5df0+4) for every processed unit, so after
-  the phase start the selector 0x400..0x402 "current unit" is the last on-map unit of that side. Not reproduced: `_phase_skills`
-  leaves `current_unit` alone.
+- At phase start, 0x418c99 records each processed unit as the strategy caster at 0x4b5df0+4.
+  The last such unit supplies selector 0x403 for battle item rewards. The port records this in `combat_actor_pid`.
 
 ##### B1 F2. Critical-hit shout (0x40582c) — PORTED [C] (battle_actions.gd `_crit_shout`)
 Original (CCZ): after a strike whose first target got a critical (ctx+0x604), if chance(25), the attacker says its critical line:

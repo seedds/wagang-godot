@@ -312,7 +312,7 @@ func _set_slot(slot: int, iid: int, lvl: int, xp: int) -> void:
 		Mem.w8(base + 0x30 + 3 * slot, xp)
 
 
-## Equipment code of ops 0x3e / 0x48 for one slot (0x4429f9): 0 = the default for the class and level,
+## Battle equipment code of ops 0x3e / 0x48 for one slot (0x4429f9): 0 = the default for the class and level,
 ## 1 = take it off, otherwise item code − 2 (weapon), code + 0x24 (armour) or code + 0x33 (accessory).
 ## `lvl` 0 = automatic.
 func equip_code(slot: int, code: int, lvl: int) -> void:
@@ -321,7 +321,21 @@ func equip_code(slot: int, code: int, lvl: int) -> void:
 	elif code == 1:
 		_set_slot(slot, -1, NONE, NONE)
 	else:
-		equip_item(slot, code + [-2, 0x24, 0x33][slot], lvl)
+		_equip_mapped_code(slot, code, lvl)
+
+
+## Town op 0x3e (0x416319) checks the weapon code for removal in every supplied slot.
+func equip_town_code(slot: int, code: int, lvl: int, weapon_code: int) -> void:
+	if code == 0:
+		return
+	if weapon_code == 1:
+		_set_slot(slot, -1, NONE, NONE)
+	else:
+		_equip_mapped_code(slot, code, lvl)
+
+
+func _equip_mapped_code(slot: int, code: int, lvl: int) -> void:
+	equip_item(slot, code + [-2, 0x24, 0x33][slot], lvl)
 
 
 ## 0x407fe7: the first weapon (armour) kind the class can use, tier by level (0-17, 18-35, 36+).
@@ -358,6 +372,8 @@ func equip_item(slot: int, iid: int, lvl: int) -> void:
 		lvl = mini(lvl, maxl)
 	var xp := 0 if lvl < maxl else NONE
 	_set_slot(slot, iid, NONE if slot == 2 else lvl, xp)
+	if member_byte == 0 and int(it.get("unk_18", 0)) != 0:
+		SpecialFuncs.write_niuniu(iid + 3, 1)
 
 
 # ------------------------------------------------------------------ derived stats

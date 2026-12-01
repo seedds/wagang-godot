@@ -77,6 +77,7 @@ func _assassination_countdown(a: int, b: int) -> void:
 ## 神将 (42) and every 雄师 (class family 16), on the units of the 3×3 around it (0x4011a9).
 func _phase_skills(u: BUnit) -> void:
 	var p := u.pid
+	st.combat_actor_pid = p    # 0x40112c → 0x418c99 sets up strategy context
 	if Skills.holds("yunxiu", p):
 		await _aura(u, false, 10, 0, func(t: BUnit) -> String:
 			var h := mini(u.level() + 50, t.max_hp() - t.hp)   # 0x4d4966
