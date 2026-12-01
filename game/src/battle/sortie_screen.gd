@@ -148,14 +148,14 @@ func _draw_dialog() -> void:
 	for k in 15:
 		if k >= most:
 			break
-		var at := s.position + Vector2((k % 8) * 50, (k / 8) * 64 + 13)
+		var slot := Rect2(s.position + Vector2((k % 8) * 50, (k / 8) * 64), Vector2(50, 64))
 		var fr := 2 if k < forced else (1 if k < most * 2 / 3 else 0)
 		var ft := Assets.tex("gfx/effects/qusi/%02d.png" % fr)
 		if ft:
-			draw_texture_rect(ft, Rect2(at, Vector2(50, 50)), false)
+			draw_texture_rect(ft, Rect2(slot.position + Vector2(0, 13), Vector2(50, 50)), false)
 		if k < slots.size():
-			_sprite(cands[slots[k]], s.position + Vector2((k % 8) * 50 + 1, (k / 8) * 64 + 1))
-			hit(Rect2(at, Vector2(50, 50)), ["slot", slots[k]])
+			_sprite(cands[slots[k]], slot.position + Vector2.ONE)
+			hit(slot, ["slot", slots[k]])
 	_draw_panel()
 	button(Rect2(origin + Vector2(PANEL_X + 4, 432), Vector2(66, 26)), "决定", ["ok", 0], _can_go())
 	button(Rect2(origin + Vector2(PANEL_X + 74, 432), Vector2(66, 26)), "取消", ["cancel", 0])
