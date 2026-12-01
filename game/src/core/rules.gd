@@ -3,7 +3,30 @@ extends RefCounted
 ## Battle formulas reverse-engineered from the original executable (see docs/rules.md).
 ## Integer arithmetic mirrors the original (truncating division).
 
-static var rng := RandomNumberGenerator.new()
+## Normal path at 0x47fae7. Only bits 16..30 of the updated 32-bit state are sampled.
+class EngineRandom:
+	var state := 0
+	var seed := 0:
+		set(value):
+			seed = value & 0xffffffff
+			state = seed
+
+	func randi() -> int:
+		state = (state * 0x41c64e6d + 0x3039) & 0xffffffff
+		return (state >> 16) & 0x7fff
+
+static var rng := EngineRandom.new()
+static var use_scene_clock := true
+
+
+## Town entry (0x429d71) and battle entry (0x42c301) seed the same generator.
+static func seed_scene(mode: int) -> void:
+	if not use_scene_clock:
+		return
+	var ticks := Time.get_ticks_msec() & 0xffffffff
+	match mode:
+		2: rng.seed = ticks / 50
+		3: rng.seed = ticks % 0x7fffffff
 
 
 static func rand(n: int) -> int:

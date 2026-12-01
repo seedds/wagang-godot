@@ -7,6 +7,15 @@ extends Node
 var _ok := true
 
 
+class RetreatVM extends EexVM:
+	var observed_states: Array[int] = []
+
+	func _call(ins: Dictionary) -> Variant:
+		if ins["name"] in ["unit_status", "dialog"]:
+			observed_states.append(host.unit_by_pid(111).state)
+		return await super._call(ins)
+
+
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		_ok = false
@@ -32,6 +41,112 @@ func _ins(name: String, args: Array, op := 0x40) -> Dictionary:
 
 func _sec(title: String, conds: Array, body: Array) -> Dictionary:
 	return {"title": title, "conditions": conds + [_ins("end", [], 0)], "body": body + [_ins("end", [], 0)]}
+
+
+func _event_opcodes(st: BattleStage) -> void:
+	var story := ScriptHost.new()
+	for host in [story, st]:
+		_check(not host.op_test_attr(_ins("test_attr", [59, 9, Game.person(59).level, 2], 0x36)),
+				"op 0x36 rejects level comparisons")
+		_check(host.op_test_attr(_ins("test_attr", [59, 6, Game.person(59).mp_base, 2], 0x36)),
+				"op 0x36 accepts base MP comparisons")
+		for item in [0x56, 0x57, 0x67, 0x68]:
+			var test := _ins("test_attr", [item, 15, Game.stack_count(item), 2], 0x36)
+			_check(host.op_test_attr(test) == (item >= 0x57 and item <= 0x67),
+					"op 0x36 consumable range, item %02x" % item)
+	_check(story.op_test_attr(_ins("test_attr", [59, 7, 0xff, 2], 0x36)),
+			"op 0x36 in story mode compares HP against the missing slot value")
+	story.free()
+	var current := _unit(42, 0x57, 2, Vector2i(8, 3))
+	var old_current := st.current_unit
+	st.current_unit = current
+	for selector in [0x400, 0x401, 0x402]:
+		_check(st.op_test_attr(_ins("test_attr", [selector, 15, Game.stack_count(current.pid), 2], 0x36)),
+				"op 0x36 resolves current unit selector %03x before the consumable range check" % selector)
+	var first := _unit(34, current.pid, 2, Vector2i(7, 3))
+	first.state = BUnit.STATE_HIDDEN
+	_check(not st.op_test_attr(_ins("test_attr", [0x400, 15, Game.stack_count(current.pid), 2], 0x36)),
+			"op 0x36 current selector checks the first nonempty PID match is on the map")
+	first.clear(34)
+	st.current_unit = old_current
+	current.clear(42)
+	var old6 := Mem.r8(Mem.GS + 6)
+	var old7 := Mem.r8(Mem.GS + 7)
+	Mem.w8(Mem.GS + 7, 13)
+	await st.op_set_resource(_ins("set_resource", [1, 0, 3], 0x3a))
+	_check(Mem.r8(Mem.GS + 6) == 3 and Mem.r8(Mem.GS + 7) == 13
+			and st.op_test_resource(_ins("test_resource", [1, 6, 2], 0x37)),
+			"op 0x37 kind 1 reads the halved GS+7 byte; op 0x3a writes GS+6")
+	Mem.w8(Mem.GS + 6, old6)
+	Mem.w8(Mem.GS + 7, old7)
+
+	var vm := RetreatVM.new()
+	vm.host = st
+	vm.handlers = st.op_handlers()
+	if not vm.load_script("S_41"):
+		_check(false, "load S_41 for op 0x38")
+		return
+	var hidden := _unit(43, 59, 2, Vector2i(7, 4))
+	hidden.state = BUnit.STATE_HIDDEN
+	hidden.hp = 20
+	var empty := _unit(42, hidden.pid, 2, Vector2i(8, 3))
+	empty.state = BUnit.STATE_NONE
+	empty.hp = 40
+	_check(st.op_test_attr(_ins("test_attr", [hidden.pid, 7, 20, 2], 0x36)),
+			"op 0x36 HP test skips the earlier state-0 slot with the same PID")
+	Mem.w8(Addr.SCENE_MODE, 2)
+	_check(st.op_test_attr(_ins("test_attr", [hidden.pid, 7, 0xff, 2], 0x36)),
+			"op 0x36 outside battlefield mode ignores deployed units")
+	Mem.w8(Addr.SCENE_MODE, 3)
+	var deaths: Array[BUnit] = []
+	var on_death := func(u: BUnit) -> void: deaths.append(u)
+	st.unit_died.connect(on_death)
+	Mem.set_ev(10, 0)
+	Mem.set_ev(100, hidden.pid)
+	await vm._run([vm.sections(1)[0]["body"][2593]], 1, 0, 0)
+	_check(empty.hp == 40 and hidden.state == BUnit.STATE_HIDDEN and hidden.hp == 0
+			and Mem.ev(10) == 1 and deaths.is_empty(),
+			"S_41 op 0x38 signals lethal HP and leaves the hidden target in place")
+	_check(await vm._test(vm.sections(1)[44]["conditions"][1]) == 1,
+			"S_41 retreat section observes EV[10] after a hidden target falls")
+	hidden.state = BUnit.STATE_ON_MAP
+	hidden.hp = 20
+	Mem.set_ev(10, 0)
+	await vm._run([vm.sections(1)[0]["body"][2593]], 1, 0, 0)
+	_check(hidden.state == 3 and hidden.hp == 0 and Mem.ev(10) == 1 and deaths == [st.units[43]],
+			"S_41 op 0x38 removes the same target when it is on the map")
+	deaths.clear()
+	hidden.hp = 20
+	Mem.set_ev(500, 0)
+	Mem.set_ev(10, 0)
+	await st.op_data_transfer({"args": [500, 1, hidden.pid, 33]})
+	_check(empty.hp == 0 and hidden.hp == 20 and Mem.ev(10) == 1 and deaths.is_empty(),
+			"op 0x78 writes and checks the first matching raw PID, including a state-0 slot")
+	empty.clear(42)
+
+	if vm.load_script("S_11"):
+		var target := _unit(44, 111, 2, Vector2i(8, 4))
+		target.hp = 20
+		st.refresh_units()
+		var old_instant := Game.instant
+		Game.instant = false
+		Mem.set_ev(6, 0)
+		Mem.set_ev(10, 0)
+		var sequence: Array = vm.sections(1)[9]["body"].slice(300, 303)
+		var sounds: Array[String] = []
+		var on_sound := func(sound: String) -> void: sounds.append(sound)
+		Audio.se_played.connect(on_sound)
+		await vm._run(sequence, 1, 9, 0)
+		Audio.se_played.disconnect(on_sound)
+		_check("se16" in sounds, "S_11 op 0x78 plays the on-map retreat animation")
+		_check(target.state == 3 and target.hp == 0 and Mem.ev(10) == 1 and deaths == [st.units[44]]
+				and vm.observed_states == [3, 3], "S_11 status and dialog run after the op 0x78 retreat")
+		Game.instant = old_instant
+		target.clear(44)
+	else:
+		_check(false, "load S_11 for op 0x78")
+	st.unit_died.disconnect(on_death)
+	hidden.clear(43)
 
 
 ## 0x44c601: a checkpoint polls until every qualifying section has run; op 0x0c in a one-section scene keeps the
@@ -331,6 +446,7 @@ func run() -> void:
 	Mem.set_ev(500, 7)
 	await st.op_data_transfer({"args": [500, 1, 305, 33]})
 	_check(f3.state == BUnit.STATE_ON_MAP and f3.hp == 7 and Mem.ev(10) == 0, "op 0x78 HP 7 write: stays")
+	await _event_opcodes(st)
 	await _script_flow(st)
 	await _turn_end(st)
 	await _effect_sound()

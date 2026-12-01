@@ -190,8 +190,12 @@ whose learn level for the class equals the new level: "学会了策略「%s」�
 * Fruits (types 70..74, 0x41d120): stat_word += value (≤9999), raw ability += value (≤100).
 
 ### 2.3 RNG [C]
-`rand(n)` 0x47fb13: MSVC rand() % n (n<2 → 0). `chance(p)` 0x47fb32: rand(100) < p.
-(Alternative deterministic mode when [0x55ad00]≠0: LCG s=(s*0x204fb+0x392)%0x2e7.)
+On the normal path (`[0x55ad00] == 0`), `rand(n)` at 0x47fb13 returns 0 for n < 2 and preserves the state.
+Otherwise 0x47fae7 advances the 32-bit state at 0x48ecd4 as `s = (s * 0x41c64e6d + 0x3039) & 0xffffffff`
+and returns `((s >> 16) & 0x7fff) % n` through the caller. `chance(p)` at 0x47fb32 uses `rand(100) < p`.
+The original starts with seed 0. Town entry seeds from 50 ms ticks and battle entry from milliseconds modulo
+0x7fffffff. The port uses its monotonic clock at these entries. The debug harness keeps a single sequence
+across scenes when `WG_SEED` is set. For the alternate mode see the two 0x47fb14 / 0x47fb37 rows in mod_patches.md.
 
 ---------------------------------------------------------------------------------------------------
 ## 3. Battle units [C]
@@ -425,6 +429,8 @@ h = min(h, 100)
 ```
 
 ### 5.4 Strategy result application (0x4224a8; per-target code byte ctx+0x255+i, table 0x422e14/0x422dc8) [C]
+For 毒烟, 瘴雾, 陷阱 and 濠壑, the engine rolls for status at 0x42363d, then independently rolls for HP damage at 0x43bff1. It records both outcomes for each target before applying them. A surviving target can take damage alone, receive the status alone, receive both, or escape both.
+
 Buff/debuff ops go through 0x420cb2(op, unit) → BuffStep(stat, up) 0x43f98e; status ops through 0x420e25(op, unit).
 | code | strategies | effect |
 |---|---|---|
@@ -1083,12 +1089,15 @@ All tests return false outside battle (screen mode 0x4ac63c ≠ 3, 0x40b922).
 | 0x26 test_unit_in_area (0x411c36) | person, x1, y1, x2, y2 | some matching unit in the inclusive rectangle |
 | 0x41 test_units_in_area (0x41149d) | side, n, mode, rect_flag, x1, y1, x2, y2 | c = number of units of `side` (rect_flag 1 → inside the rectangle, else on the whole map); compare(c, n, mode) |
 | 0x2e test_adjacent (0x411a54 → 0x45afca) | p1, p2, loose | units of p1 and p2 on the map, alive, p2's unit in one of the 8 cells around p1's. loose=0 additionally needs each to be able to attack the other from there (0x45b2a8: target in attacker's attack range; families 2/4/5 use range 1). If p2 ≥ 0x200 it is a selector: any matching unit in the 8 cells. |
-| 0x36 test_attr (0x4112e9) | person, attr, value, mode | attr 0..4 battle stat words (攻击 防御 精神 反应 士气, person +0x11..), 5 base MaxHP (+0x1c), 6 base MaxMP (+0x20) via 0x406d87; 7 = the person's battle-unit HP; 15 = stack count of consumable `person` (item 0x57..0x67) [G]; compare(attr, value, mode) |
-| 0x38 set_attr (0x412006) | person, attr ≤ 15, op, value | op 0 set (0x406f54), 1 add (AddStat 0x406e17), 2 subtract (saturating). attr 7 = battle-unit HP (op 2: HP = max(HP−v,0)); if the unit's HP ends ≤ 0 it is killed (0x4121b0); else the person's display is refreshed (0x479a01). Person attr ids for 0x406d87/0x406f54: 0-4 stat words, 5 HP base, 6 MP base, 9 level, 10-14 raw abilities 武艺 统制 智谋 感知 胆魄 |
+| 0x36 test_attr (0x4112e9) | person, attr, value, mode | attr 0..4 battle stat words (攻击 防御 精神 反应 士气, person +0x11..), 5 base MaxHP (+0x1c), 6 base MaxMP (+0x20) via 0x406d87; 7 = HP of the first matching nonempty battle slot (0xff when absent or outside battle), 15 = stack count of consumable `person` (item 0x57..0x67) [G]. In battle, resolve selectors 0x400..0x402 before checking the attribute. Unsupported attributes return false. |
+| 0x38 set_attr (0x412006) | person, attr ≤ 15, op, value | op 0 set (0x406f54), 1 add (AddStat 0x406e17), 2 subtract (saturating). attr 7 = battle-unit HP (op 2: HP = max(HP−v,0)); HP ≤ 0 sets EV[10] through 0x4121b0. An on-map unit retreats before the next instruction, and a hidden unit stays hidden. A surviving unit refreshes its display (0x479a01). Person attr ids for 0x406d87/0x406f54: 0-4 stat words, 5 HP base, 6 MP base, 9 level, 10-14 raw abilities 武艺 统制 智谋 感知 胆魄 |
 | 0x73 test_sum (0x411207) | — | unused by all scripts |
 | 0x42 / 0x43 | — | see eex.md (victory/defeat flags, boss R+0x3d06 / leader R+0x3d0a from op 0x45) |
 
 #### 10.6.1 Unit ops
+
+**Retained port behavior for S_44 血手飞钹.** The original and port scripts specify the same corners, `(14,16)` and `(22,14)`, in all 70 affected mode-2 `0x4d` instructions. The original checks the starting row against the ending row at `0x45ae18` and skips the loop because 16 exceeds 14. The Godot port keeps its endpoint normalization. When the event branch fires, eligible units in columns 14–22 and rows 14–16 inclusive receive the attack, defence, spirit, agility and morale debuffs. This decision applies to the observed S_44 behavior.
+
 "Unit of person p" = first unit index i in 0..114 with U[i].person == p (0x456079 requires state ≠ 0).
 | op | args | semantics |
 |---|---|---|
@@ -1479,7 +1488,8 @@ other group in the 3×3 (0x4d7efa; 六军镜·阴阳 has 0).
   ticks, 2+post, 0, 1 (armour), SE 13, "武器等级上升！" / "护具等级上升！"; always the 240×96 panel "<item> Lv N",
   "<name> 装备中", "攻击|精神|防御 +before -> +after" (10 ticks, then 4 s a click ends).
 * op 0x3d get_item (0x4143c2): "得到了%s！" (timed box) before the item goes in, in battles too, where the flag first
-  lets the unit cheer (SE 8), SE 14 and the icon rise over it. Stacks up to 255 ("注意！%s的数量已达到上限！" once full);
+  lets the unit cheer (SE 8), SE 14 and the icon rise over it. Selectors 0x400–0x402 use the current unit,
+  while 0x403 uses the recorded attacker or strategy caster at 0x4b5df0+4. Stacks up to 255 ("注意！%s的数量已达到上限！" once full);
   a full warehouse: "仓库已满。\n请卖掉一个道具。" and the 卖出 window with the item as row 200 (selling a piece makes
   room for it, selling it gets its price).
 * op 0x59 rewards (0x41688b): gold = party level × 100 + 700 + base. The reward screen (BGM track 9; "作战结束",

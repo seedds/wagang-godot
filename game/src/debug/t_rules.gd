@@ -57,6 +57,21 @@ func _clear() -> void:
 
 func run() -> void:
 	Game.new_game_state()
+	var rng_state := Rules.rng.state
+	Rules.rng.seed = 1
+	_check(Rules.rand(0) == 0 and Rules.rand(1) == 0 and Rules.rng.state == 1, "trivial bounds preserve the random state")
+	var vm := EexVM.new()
+	vm.host = ScriptHost.new()
+	_check(vm.load_script("R_34"), "load the die game")
+	var roll: Array = vm.sections(1)[50].body.slice(98, 100)
+	var dice := []
+	for i in 12:
+		await vm._run(roll, 1, 50, 0)
+		dice.append(Mem.ev(4088))
+	_check(dice == [2, 4, 3, 1, 1, 5, 0, 3, 0, 0, 1, 5], "R_34 die sequence from original seed 1")
+	vm.host.free()
+	vm.host = null
+	Rules.rng.state = rng_state
 	Game.autoplay = true
 	var ui := GameUI.new()
 	var gs := GDScript.new()      # stand-in for main.gd (ScriptHost reads Game.main.ui)

@@ -72,6 +72,16 @@ func _item_slot(off: int) -> int:
 	return -1 if v == NONE else v
 
 
+## Take the three equipment records in slot order and clear all their bytes (0x40e030 → 0x407dc4).
+func take_equipment() -> Array[PackedByteArray]:
+	var equipment: Array[PackedByteArray] = []
+	for slot in 3:
+		var a := base + 0x2e + 3 * slot
+		equipment.append(PackedByteArray([Mem.r8(a), Mem.r8(a + 1), Mem.r8(a + 2)]))
+		Mem.fill(a, 3, NONE)
+	return equipment
+
+
 func get_stat_word(i: int) -> int:
 	return Mem.r16(base + 0x11 + 2 * i)
 
@@ -92,35 +102,54 @@ func set_raw(i: int, v: int) -> void:
 static func init_record(r: Dictionary) -> Person:
 	var p := Person.new()
 	p.id = int(r["id"])
-	p.name = str(r["name"])
-	var b := p.base
-	Mem.fill(b, Mem.PERSON_SIZE, 0)
-	Mem.w16(b, p.id | 0x1000)
-	p.face = int(r["face"])
-	p.sprite = int(r["sprite"])
-	Mem.w8(b + 0x26, int(r.get("unk_10", 0)))
-	p.member_byte = int(r.get("fixed_growth_flag", 255))
-	for i in 5:
-		var v := int(r[STAT_KEYS[i]])
-		p.set_stat_word(i, v)
-		p.set_raw(i, v)
-	p.hp_base = mini(int(r["hp"]), 500)
-	p.mp_base = mini(int(r["mp"]), 250)
-	p.cls = int(r["class"])
-	p.level = maxi(1, int(r["level"]))
-	p.exp = int(r["exp"])
-	p.weapon = -1 if r["weapon"] == null else int(r["weapon"])
-	p.weapon_lvl = NONE if r["weapon"] == null else 1
-	p.weapon_exp = 0
-	p.armor = -1 if r["armor"] == null else int(r["armor"])
-	p.armor_lvl = NONE if r["armor"] == null else 1
-	p.armor_exp = 0
-	p.accessory = -1 if r["accessory"] == null else int(r["accessory"])
-	Mem.w8(b + 0x35, NONE)
-	Mem.w8(b + 0x36, NONE)
+	Mem.fill(p.base, Mem.PERSON_SIZE, 0)
+	p._write_base_record(r)
 	if p.level >= 70:
 		p.exp = 0xff
 	return p
+
+
+## 0x408be3 reapplies the base record in place during a mode 0 join, leaving padding and extension bytes alone.
+func rebuild_record(r: Dictionary) -> void:
+	var base_name := str(r["name"])
+	# The parser writes the name first, then overlays the stat words at +0x11.
+	Mem.fill(base + 0x08, 13, 0)
+	if not base_name.is_empty():
+		var encoded := base_name.to_multibyte_char_buffer(Mem._gbk_encoding)
+		for i in mini(encoded.size(), 12):
+			Mem.w8(base + 0x08 + i, encoded[i])
+	_write_base_record(r)
+	Mem.fill(base + 0x27, 3, 0)
+	weapon_exp = NONE if weapon < 0 else 0
+	armor_exp = NONE if armor < 0 else 0
+
+
+func _write_base_record(r: Dictionary) -> void:
+	name = str(r["name"])
+	var b := base
+	Mem.w16(b, id | 0x1000)
+	face = int(r["face"])
+	sprite = int(r["sprite"])
+	Mem.w8(b + 0x26, int(r.get("unk_10", 0)))
+	member_byte = int(r.get("fixed_growth_flag", 255))
+	for i in 5:
+		var v := int(r[STAT_KEYS[i]])
+		set_stat_word(i, v)
+		set_raw(i, v)
+	hp_base = mini(int(r["hp"]), 500)
+	mp_base = mini(int(r["mp"]), 250)
+	cls = int(r["class"])
+	level = maxi(1, int(r["level"]))
+	exp = int(r["exp"])
+	weapon = -1 if r["weapon"] == null else int(r["weapon"])
+	weapon_lvl = NONE if r["weapon"] == null else 1
+	weapon_exp = 0
+	armor = -1 if r["armor"] == null else int(r["armor"])
+	armor_lvl = NONE if r["armor"] == null else 1
+	armor_exp = 0
+	accessory = -1 if r["accessory"] == null else int(r["accessory"])
+	Mem.w8(b + 0x35, NONE)
+	Mem.w8(b + 0x36, NONE)
 
 
 static func view(pid: int, pname: String) -> Person:
@@ -283,7 +312,7 @@ func _set_slot(slot: int, iid: int, lvl: int, xp: int) -> void:
 		Mem.w8(base + 0x30 + 3 * slot, xp)
 
 
-## Equipment code of ops 0x3e / 0x48 for one slot (0x4429f9): 0 = the default for the class and level,
+## Battle equipment code of ops 0x3e / 0x48 for one slot (0x4429f9): 0 = the default for the class and level,
 ## 1 = take it off, otherwise item code − 2 (weapon), code + 0x24 (armour) or code + 0x33 (accessory).
 ## `lvl` 0 = automatic.
 func equip_code(slot: int, code: int, lvl: int) -> void:
@@ -292,16 +321,36 @@ func equip_code(slot: int, code: int, lvl: int) -> void:
 	elif code == 1:
 		_set_slot(slot, -1, NONE, NONE)
 	else:
-		equip_item(slot, code + [-2, 0x24, 0x33][slot], lvl)
+		_equip_mapped_code(slot, code, lvl)
+
+
+## Town op 0x3e (0x416319) checks the weapon code for removal in every supplied slot.
+func equip_town_code(slot: int, code: int, lvl: int, weapon_code: int) -> void:
+	if code == 0:
+		return
+	if weapon_code == 1:
+		_set_slot(slot, -1, NONE, NONE)
+	else:
+		_equip_mapped_code(slot, code, lvl)
+
+
+func _equip_mapped_code(slot: int, code: int, lvl: int) -> void:
+	equip_item(slot, code + [-2, 0x24, 0x33][slot], lvl)
 
 
 ## 0x407fe7: the first weapon (armour) kind the class can use, tier by level (0-17, 18-35, 36+).
-func default_equip(slot: int) -> void:
+## A new recruit receives gear one level lower, rolling back to level 3 of the preceding tier if needed.
+func default_equip(slot: int, recruit := false) -> void:
 	if slot > 1:
 		return
 	var eq: Array = Game.cls(cls).get("equip_raw", [])
 	var tier := mini(level / 18, 2)
 	var lvl := (level % 18) / 6 + 1 if level < 48 else 3
+	if recruit:
+		lvl -= 1
+		if lvl == 0:
+			lvl = 3 if tier > 0 else 1
+			tier = maxi(tier - 1, 0)
 	var kinds := range(0, 14) if slot == 0 else range(14, 18)
 	for t in kinds:
 		if t < eq.size() and int(eq[t]) != 0:
@@ -323,6 +372,8 @@ func equip_item(slot: int, iid: int, lvl: int) -> void:
 		lvl = mini(lvl, maxl)
 	var xp := 0 if lvl < maxl else NONE
 	_set_slot(slot, iid, NONE if slot == 2 else lvl, xp)
+	if member_byte == 0 and int(it.get("unk_18", 0)) != 0:
+		SpecialFuncs.write_niuniu(iid + 3, 1)
 
 
 # ------------------------------------------------------------------ derived stats

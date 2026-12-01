@@ -206,7 +206,7 @@ func op_test_random(ins: Dictionary) -> bool:
 
 
 func op_data_transfer(ins: Dictionary) -> void:
-	DataTransfer.run(self, ins)
+	await DataTransfer.run(self, ins)
 
 
 # ------------------------------------------------------------------ timing / screen
@@ -392,7 +392,7 @@ func op_caption(ins: Dictionary) -> void:
 func op_join(ins: Dictionary) -> void:
 	if in_battle():
 		return
-	Game.join_party(arg(ins, 0) & 0xffff, arg(ins, 1) & 0xffff, arg(ins, 2) & 0xffff)
+	await Game.join_party(arg(ins, 0) & 0xffff, arg(ins, 1) & 0xffff, arg(ins, 2) & 0xffff, _warehouse_overflow)
 
 
 ## op 0x3d (0x4143c2): item (ids above 0x67 ignored), level (0 / 0xffff = by the party's level,
@@ -432,6 +432,10 @@ func op_get_item(ins: Dictionary) -> void:
 func receive_item(iid: int, lvl: int, xp: int) -> void:
 	if Game.add_item(iid, lvl, xp) or Game.is_stack_item(iid):
 		return
+	await _warehouse_overflow(iid, lvl, xp)
+
+
+func _warehouse_overflow(iid: int, lvl: int, xp: int) -> void:
 	await MsgBox.ok(ui, "仓库已满。\n请卖掉一个道具。")
 	await ShopWindow.warehouse_full(ui, iid, lvl, xp)
 
@@ -457,10 +461,8 @@ func op_test_resource(ins: Dictionary) -> bool:
 	return Game.compare(Game.get_resource(arg(ins, 0)), arg(ins, 1), arg(ins, 2))
 
 
-## op 0x3e (0x416319): equipment codes as in Person.equip_code (0xffff → 0), 0 leaves the slot alone.
-## In a battle the person must be on the field and codes above 0x67 are ignored (0x4429f9); outside a
-## battle a weapon code of 1 takes off every slot that has a code (the original tests the weapon code
-## for all three).
+## op 0x3e (0x416319): 0xffff becomes 0, which leaves the slot alone. In battle the person must be deployed
+## and codes above 0x67 are ignored (0x4429f9). Town equipment checks the weapon code for removal in every slot.
 func op_set_equipment(ins: Dictionary) -> void:
 	var pid := arg(ins, 0)
 	var p := Game.person(pid)
@@ -478,7 +480,11 @@ func op_set_equipment(ins: Dictionary) -> void:
 		var c: int = codes[i]
 		if c == 0 or (battle and c > 0x67):
 			continue
-		p.equip_code(i, 1 if not battle and codes[0] == 1 else c, lvls[i] & 0xff)
+		var lvl: int = lvls[i] & 0xff
+		if battle:
+			p.equip_code(i, c, lvl)
+		else:
+			p.equip_town_code(i, c, lvl, codes[0])
 	on_field_written(0x2e, pid)
 
 
@@ -659,9 +665,14 @@ func op_set_weather(ins: Dictionary) -> void:
 		await ui.video.play(name)
 
 
-## ops 0x36/0x38 outside a battle: person attributes only.
+## 0x36 outside battle has no unit lookup, so attr 7 compares the missing-slot value 0xff.
 func op_test_attr(ins: Dictionary) -> bool:
-	return Game.compare(PersonAttrs.get_attr(arg(ins, 0), arg(ins, 1)), arg(ins, 2), arg(ins, 3))
+	var pid := arg(ins, 0)
+	var attr := arg(ins, 1)
+	if not PersonAttrs.can_test_attr(pid, attr):
+		return false
+	var value := 0xff if attr == 7 else PersonAttrs.get_attr(pid, attr)
+	return Game.compare(value, arg(ins, 2), arg(ins, 3))
 
 
 func op_set_attr(ins: Dictionary) -> void:

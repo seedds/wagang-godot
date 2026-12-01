@@ -2,7 +2,7 @@ extends Node
 ## Town shops and the warehouse: 买进 / 卖出 (ShopWindow, dialogs 327 / 329), 装备 (EquipWindow, 328) and the
 ## shared pieces (ItemCols prices and columns, PersonPanel preview, MerchantBox count rule). Runs with
 ## Game.autoplay so the merchant's questions answer themselves. With OUT=dir it saves pictures of the windows.
-## Prints "t_shop: PASS".
+## Also checks scripted recruitment, departure and item removal. Prints "t_shop: PASS".
 
 var _ok := true
 
@@ -45,6 +45,7 @@ func run() -> void:
 	await _buy(ui)
 	await _sell(ui)
 	await _empty_lists(ui)
+	await _script_inventory()
 	print("t_shop: PASS" if _ok else "t_shop: FAILED")
 
 
@@ -76,6 +77,75 @@ func _goods() -> void:
 	Game.scenario = 26
 	_check(ShopWindow.merchant() == 23, "record 13's merchant is 魏征")
 	Game.scenario = 4
+
+
+func _script_inventory() -> void:
+	Game.new_game_state()
+	var host := ScriptHost.new()
+	var opening: Dictionary = Assets.json("scripts/R_00.json")
+	var p := Game.person(0)
+	p.level = 55
+	p.exp = 87
+	for offset in [0x03, 0x1b, 0x37, 0x47]:
+		Mem.w8(p.base + offset, 0xa5)
+	Mem.fill(p.base + 8, 13, 0xa5)
+	Mem.fill(p.base + 0x27, 3, 0xa5)
+	await host.op_join(opening.scenes[0].sections[0].body[15])
+	_check(Game.is_member(0) and p.level == 3 and p.exp == 0, "R_00 rebuilds the recruit at level 3")
+	_check(p.weapon == 3 and p.armor == 38 and p.armor_lvl == 1, "R_00 issues 亮银枪 and level 1 乌油甲")
+	for offset in [0x03, 0x1b, 0x37, 0x47]:
+		_check(Mem.r8(p.base + offset) == 0xa5, "mode 0 preserves person byte +0x%02x" % offset)
+	for offset in range(0x27, 0x2a):
+		_check(Mem.r8(p.base + offset) == 0, "mode 0 clears person counter +0x%02x" % offset)
+	_check(Mem.str_at(p.base + 8) == "管毅" and Mem.r8(p.base + 0x10) == 0, "mode 0 restores the base name")
+	_check(p.get_stat_word(0) >= p.get_raw(0) and p.get_stat_word(1) >= p.get_raw(1),
+		"mode 0 restores the stats at the end of the name field")
+	await host.op_set_equipment(opening.scenes[1].sections[0].body[27])
+	_check(p.weapon == 23 and p.armor == 38 and p.armor_lvl == 1, "R_00 changes to 轩辕神枪 and keeps 乌油甲")
+	await host.op_join(opening.scenes[0].sections[0].body[15])
+	_check(p.weapon == 23, "mode 0 keeps the equipment of an existing member")
+
+	p = Game.person(1)
+	p.weapon = 23
+	p.weapon_lvl = 3
+	p.weapon_exp = 47
+	p.armor = 38
+	p.armor_lvl = 2
+	p.armor_exp = 29
+	p.accessory = 63
+	Mem.w8(p.base + 0x35, 17)
+	Mem.w8(p.base + 0x36, 29)
+	await host.op_join({"args": [1, 1, 0]})
+	_check(p.weapon == 23 and p.weapon_exp == 47, "mode 1 keeps the current equipment record")
+	var leave: Dictionary = Assets.json("scripts/R_06.json")
+	await host.op_join(leave.scenes[0].sections[0].body[23])
+	_check(not Game.is_member(1) and Game.bag_entries().slice(0, 3) == [
+		{"slot": 0, "id": 23, "lvl": 3, "exp": 47},
+		{"slot": 1, "id": 38, "lvl": 2, "exp": 29},
+		{"slot": 2, "id": 63, "lvl": 17, "exp": 29},
+	], "R_06 returns all three slots in order with their equipment experience")
+	_check(p.weapon == -1 and p.armor == -1 and p.accessory == -1 and p.weapon_exp == 255 and p.armor_exp == 255
+		and Mem.r8(p.base + 0x35) == 255 and Mem.r8(p.base + 0x36) == 255,
+		"R_06 clears the departing member's equipment records")
+
+	var remove: Dictionary = Assets.json("scripts/R_13.json")
+	var lose: Dictionary = remove.scenes[1].sections[18].body[317]
+	p.accessory = 63
+	var member := Game.person(0)
+	member.accessory = 63
+	_check(host.op_lose_item(lose) and member.accessory == 63 and Mem.r8(Game.BAG + 6) == 255,
+		"R_13 consumes the warehouse item first")
+	_check(Mem.r8(Game.BAG + 7) == 17 and Mem.r8(Game.BAG + 8) == 29, "R_13 clears only the item ID")
+	_check(host.op_lose_item(lose) and member.accessory == -1 and p.accessory == 63,
+		"R_13 only consumes equipped items from the player army")
+	_check(not host.op_lose_item(lose) and not host.op_lose_item({"args": [255]}),
+		"R_13 leaves the outsider's accessory and rejects the empty slot sentinel")
+	var consumption: Dictionary = Assets.json("scripts/R_03.json")
+	var stack: Dictionary = consumption.scenes[3].sections[12].body[23]
+	Game.add_item(98)
+	_check(host.op_lose_item(stack) and Game.stack_count(98) == 0 and not host.op_lose_item(stack),
+		"R_03 consumes one stacked item and fails once the stack is empty")
+	host.free()
 
 
 func _panel() -> void:

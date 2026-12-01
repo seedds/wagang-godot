@@ -188,9 +188,15 @@ func str_at(addr: int, maxlen := 64) -> String:
 	return gbk(b)
 
 
+## Windows names code page 936 "GB2312" in Godot's multibyte API. iconv uses "GBK".
+static var _gbk_encoding := "GB2312" if OS.get_name() == "Windows" else "GBK"
+
 ## Writes `s` at addr as a NUL-terminated GBK string (strcpy: no length limit, as the original's copies).
 func w_str(addr: int, s: String) -> void:
-	var b := s.to_multibyte_char_buffer("GBK")
+	if s.is_empty():
+		w8(addr, 0)
+		return
+	var b := s.to_multibyte_char_buffer(_gbk_encoding)
 	if b.is_empty() or b[b.size() - 1] != 0:
 		b.append(0)
 	for k in b.size():
@@ -204,7 +210,7 @@ static func gbk(b: PackedByteArray) -> String:
 		return ""
 	var t := b.duplicate()
 	t.append(0x20)
-	var s := t.get_string_from_multibyte_char("GBK")
+	var s := t.get_string_from_multibyte_char(_gbk_encoding)
 	return s.substr(0, s.length() - 1) if s.ends_with(" ") else s
 
 

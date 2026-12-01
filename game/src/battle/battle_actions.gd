@@ -267,6 +267,8 @@ func strikes(att: BUnit, def: BUnit, step := false) -> bool:
 	# 攻防 tests, and the target list at +0x10 (0xff after the last)
 	Mem.w8(0x4927f0, att.slot)
 	Mem.w8(0x4927f1, def.slot)
+	if att.slot < 35:
+		st.combat_actor_pid = att.pid    # 0x40638f, player and friendly slots
 	var code := area_code(att)
 	var targets: Array[BUnit] = [def]
 	targets.append_array(secondary_targets(att, def, code))
@@ -950,6 +952,8 @@ func unit_fell(u: BUnit) -> void:
 ## the only ones).
 func unit_defeated(u: BUnit) -> void:
 	Mem.set_ev(10, 1)
+	if u.state != BUnit.STATE_ON_MAP:
+		return
 	await st.unit_ops.remove_unit(u, false)
 	st.unit_died.emit(u)
 
@@ -1229,11 +1233,38 @@ func cast_refusal(u: BUnit, s: int) -> String:
 const REPEATED_HANDLERS := ["damage", "status"]
 
 
+class StatusDamageRoll:
+	var status := 0
+	var damage := 0
+
+
+## 0x423549 resolves every target before applying effects. Status (0x42363d) and damage (0x43bff1)
+## each take a hit roll. Only a damage hit draws the amount's random variation.
+func _roll_status_damage(u: BUnit, s: int, targets: Array[BUnit], repeat_cast := false) -> Dictionary[BUnit, StatusDamageRoll]:
+	var rolls: Dictionary[BUnit, StatusDamageRoll] = {}
+	var status := _status_bit(Game.strategy_rule(s))
+	if status == 0 or not Rules.strat_hp_damage(s):
+		return rolls
+	for t in targets:
+		if repeat_cast and not t.active():
+			continue
+		var rate := Rules.strat_hit(u, t, s, view().terrain_at(t.pos), st.weather())
+		var roll := StatusDamageRoll.new()
+		if Rules.chance(rate):
+			roll.status = status
+		if Rules.chance(rate):
+			roll.damage = Rules.strat_damage(u, t, s, false)
+		rolls[t] = roll
+	return rolls
+
+
 func cast(u: BUnit, s: int, target: Vector2i) -> void:
+	st.combat_actor_pid = u.pid    # 0x42533e
 	var sd := Game.strategy(s)
 	var cost := strategy_cost(u, s)
 	face(u, target)
 	var targets := strategy_targets(u, s, target)
+	var status_damage := _roll_status_damage(u, s, targets)
 	for t in targets:
 		t.extra.erase("mp_taken")
 		t.extra.erase("hp_taken")
@@ -1283,14 +1314,15 @@ func cast(u: BUnit, s: int, target: Vector2i) -> void:
 	var single := strategy_area_code(u, s) == 0       # 0x4224a8 holds each box long for area 0 (ctx+0x2ca)
 	for t in targets:
 		weapon_exp = maxi(weapon_exp, _strat_weapon_gain(u, t, s))
-		var e := await _apply_strategy(u, s, t, single)
+		var e := await _apply_strategy(u, s, t, single, status_damage.get(t))
 		best_exp = maxi(best_exp, e)
 	if lie_mo(u) and Rules.handler(s) in REPEATED_HANDLERS:
 		# 烈魔 (0x528100 / 0x528160): the same targets once more, with new rolls
+		status_damage = _roll_status_damage(u, s, targets, true)
 		for t in targets:
 			if t.active():
 				weapon_exp = maxi(weapon_exp, _strat_weapon_gain(u, t, s))
-				var e := await _apply_strategy(u, s, t, single)
+				var e := await _apply_strategy(u, s, t, single, status_damage.get(t))
 				best_exp = maxi(best_exp, e)
 	# 0x422f7c: the cost is paid after the effect; 暗鬼 (22) gives the caster the MP it took and 暗算 the HP the
 	# first target lost, each up to the maximum. The caster's box comes first (held long), then the HP and MP,
@@ -1350,16 +1382,23 @@ func _strat_exp(u: BUnit, t: BUnit, killed: bool, damage_strat: bool) -> int:
 ## One target of a cast, by the strategy's record (Rules.handler and the fields of data/strategy_rules.json).
 ## The changes go through 0x4224a8: the target's box (held long when `hold`), then the HP and MP, then its armour
 ## experience (0x4213a3, ctx+0x2d8).
-func _apply_strategy(u: BUnit, s: int, t: BUnit, hold := true) -> int:
+func _apply_strategy(u: BUnit, s: int, t: BUnit, hold: bool, roll: StatusDamageRoll) -> int:
 	var r := Game.strategy_rule(s)
 	var h := Rules.handler(s)
 	if h in ["bazhen", "xuanwu"]:
 		return await _apply_random_strategy(u, s, t, hold)
 	var damage_set: bool = Rules.strat_hp_damage(s) or Rules.strat_mp_damage(s) or r.get("assassinate", false)
 	# heals (0x42378d) have no hit roll: the amount is capped by what is missing
-	var hit := h == "heal" or Rules.chance(Rules.strat_hit(u, t, s, view().terrain_at(t.pos), st.weather()))
+	var hit := true
+	if roll != null:
+		hit = roll.damage > 0
+	elif h != "heal":
+		hit = Rules.chance(Rules.strat_hit(u, t, s, view().terrain_at(t.pos), st.weather()))
 	if not hit:
-		if not Game.instant:
+		if roll != null and roll.status != 0 and t.hp > 0:
+			t.status |= roll.status
+			st.refresh_units()
+		elif not Game.instant:
 			st.hud.popup_number("失败", t.pos, Color(0.7, 0.7, 0.7))
 		return _strat_exp(u, t, false, false)
 	if r.get("assassinate", false):
@@ -1373,7 +1412,7 @@ func _apply_strategy(u: BUnit, s: int, t: BUnit, hold := true) -> int:
 			st.hud.popup_number("暗杀", t.pos, Color(0.8, 0.5, 1))
 		return _strat_exp(u, t, false, false)
 	if damage_set:
-		var dmg := Rules.strat_damage(u, t, s, false)
+		var dmg := roll.damage if roll != null else Rules.strat_damage(u, t, s, false)
 		var ae := _strat_armor_gain(u, t, s, dmg)
 		if Rules.strat_mp_damage(s):
 			await st.hud.gauge(t, u, 0, mini(dmg, t.mp), 0, 0, ae, hold)
@@ -1392,7 +1431,8 @@ func _apply_strategy(u: BUnit, s: int, t: BUnit, hold := true) -> int:
 		if killed:
 			await unit_fell(t)
 		else:
-			t.status |= _status_bit(r)      # 毒烟 / 瘴雾 中毒, 陷阱 / 濠壑 麻痹: only on a target that survives
+			if roll != null:
+				t.status |= roll.status
 			await _strategy_bun(t, dmg)
 		await _armor_exp(t, ae)
 		return _strat_exp(u, t, killed, true)

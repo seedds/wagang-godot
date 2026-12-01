@@ -323,34 +323,40 @@ func party_avg_level() -> int:
 	return maxi(tot / lv.size(), 1)
 
 
-## EEX op 0x3b (0x40c28c): mode 0 = join, levelled to min(avg+arg, 70) with class tier by level
-## (>=40 top tier, >=20 middle tier); mode 1 = join as is; mode 0xff/0xffff = leave (equipment to bag).
-func join_party(pid: int, mode := 1, arg := 0xff) -> void:
-	if pid < 0 or pid >= 1024:
+## EEX op 0x3b (0x40c28c, 0x4d5000): mode 0 rebuilds the recruit, mode 1 keeps the current record,
+## and mode 0xff/0xffff returns the departing member's equipment to the warehouse.
+func join_party(pid: int, mode: int = 1, arg: int = 0, receive_overflow := Callable()) -> void:
+	var p := person(pid)
+	if p == null:
 		return
 	if OS.get_environment("WG_TRACE_BATTLE") != "":
 		print("  join pid %d mode %d arg %d (member before: %s)" % [pid, mode, arg, is_member(pid)])
-	var p := person(pid)
 	if mode == 0xff or mode == 0xffff:
 		if is_member(pid):
-			for e in [[p.weapon, p.weapon_lvl], [p.armor, p.armor_lvl], [p.accessory, 0]]:
-				if e[0] >= 0:
-					add_item(e[0], maxi(e[1], 1))
-			p.weapon = -1
-			p.armor = -1
-			p.accessory = -1
-			Mem.w8(p.base + 0x2a, 0xff)
+			for e in p.take_equipment():
+				if e[0] != Person.NONE and not _add_bag_record(e[0], e[1], e[2]) and receive_overflow.is_valid():
+					await receive_overflow.call(e[0], e[1], e[2])
+		p.member_byte = Person.NONE
 		return
-	if is_member(pid):
+	if is_member(pid) or mode not in [0, 1]:
 		return
-	if mode == 0 and arg <= 99:
-		var target := mini(party_avg_level() + arg, 70)
-		if p.level < target:
-			p.level_up(target - p.level)
+	if mode == 0:
+		if arg == 0xffff:
+			arg = 0
+		var avg := party_avg_level()
+		var target := mini(avg + arg, 70) if arg <= 99 else maxi(avg - (arg - 99), 1)
+		var recs: Array = _table("data/persons.json", [])
+		if pid >= recs.size():
+			return
+		p.rebuild_record(recs[pid])
+		p.level = 0
+		p.level_up(target)
 		if p.cls <= 38:
-			var tier := 2 if p.level >= 40 else (1 if p.level >= 20 else 0)
+			var tier := 2 if target >= 40 else (1 if target >= 20 else 0)
 			p.cls = (p.cls / 3) * 3 + tier
-	Mem.w8(p.base + 0x2a, 0)
+		p.default_equip(0, true)
+		p.default_equip(1, true)
+	p.member_byte = 0
 
 
 ## Item bag in GS: 200 slots × 3 bytes (id, level, exp) at 0x4b0783 (0xff = empty);
@@ -409,13 +415,18 @@ func add_item(id: int, lvl := 1, xp := 0) -> bool:
 			return false
 		Mem.w8(STACKS + id - STACK_FIRST, stack_count(id) + 1)
 		return true
+	var equip := Person.slot_of(item(id)) < 2
+	return _add_bag_record(id, lvl if equip else 0xff, xp if equip else 0xff)
+
+
+## 0x40d79c copies all three bytes from a departing member's equipment record.
+func _add_bag_record(id: int, lvl: int, xp: int) -> bool:
 	var i := bag_free_slot()
 	if i < 0:
 		return false
-	var equip := Person.slot_of(item(id)) < 2
 	Mem.w8(BAG + 3 * i, id)
-	Mem.w8(BAG + 3 * i + 1, lvl if equip else 0xff)
-	Mem.w8(BAG + 3 * i + 2, xp if equip else 0xff)
+	Mem.w8(BAG + 3 * i + 1, lvl)
+	Mem.w8(BAG + 3 * i + 2, xp)
 	return true
 
 
@@ -427,6 +438,8 @@ func remove_bag_slot(i: int) -> void:
 
 ## Remove one item (0x411046): stacks, then the bag, then party members' equipment.
 func remove_item_id(id: int) -> bool:
+	if id < 0 or id > STACK_LAST:
+		return false
 	if is_stack_item(id):
 		var c := stack_count(id)
 		if c > 0:
@@ -435,9 +448,11 @@ func remove_item_id(id: int) -> bool:
 		return false
 	for i in BAG_SLOTS:
 		if Mem.r8(BAG + 3 * i) == id:
-			remove_bag_slot(i)
+			Mem.w8(BAG + 3 * i, Person.NONE)
 			return true
 	for p in persons:
+		if p.member_byte != 0:
+			continue
 		if p.weapon == id:
 			p.weapon = -1
 			return true
@@ -629,11 +644,11 @@ func person_id_by_name(n: String) -> int:
 
 ## Text substitution hook (engine 0x4179a5). Plain pass-through for now.
 # ------------------------------------------------------------------ resources (EEX 0x3a / 0x37)
-## kind 0 = gold (GS+0xc), kind 2 = 0..100 value at GS+0x12, kind 1 = byte GS+6 (0x418c70).
+## 0x37 reads gold, the byte at GS+7 halved (0x40d28f), or the byte at GS+0x12.
 func get_resource(kind: int) -> int:
 	match kind:
 		0: return gold
-		1: return Mem.r8(Mem.GS + 6)
+		1: return Mem.r8(Mem.GS + 7) >> 1
 		2: return Mem.r8(Mem.GS + 0x12)
 	return 0
 

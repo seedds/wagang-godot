@@ -494,7 +494,7 @@ Differences the review of 2026-10-14 found by reading the decompile; each is por
 not ported.
 
 42. **Op 0x78 writing a unit's HP** (field 33) runs 0x4d678c (0x4d0653): HP 0 or less (signed) is a script kill
-    0x4121b0, EV[10] = 1 and RemoveUnit at once. **Done** (`ScriptHost.unit_hp_written`, `t_battle`).
+    0x4121b0, EV[10] = 1 and any on-map retreat completes before the VM continues. **Done** (`ScriptHost.op_data_transfer`, `BattleStage.unit_hp_written`, `t_battle`).
 43. **Buff and debuff percentages from EV[3000..3003]**: mod code in a .text gap at 0x44d158, not in the site table;
     see rules.md §2.2. **Done** (`BUnit._buffed`, `t_rules`).
 44. **Grade of a level-up without the jitter, and Promote**: 0x4072fc's ≥ 70 test reads a stale class pointer, so
@@ -762,9 +762,8 @@ selects kinds 0 and 1; an owner of kind 2/3 selects kinds 2 and 3. F1d uses the 
   0x4d8985), 0x37 防御↑). Dormant: no script sets 0x55ac40.
 - **F1f class 42 雄师 (family 16)** (in-.text 0x427025 → 0x4d3f88): own-side targets get buff byte U+0x1c (士气) = 6. Xben 0x10, then 0x25.
   Holders: 尉迟恭 (pid 3, party), 杨林, 杨素, 定彦平, 张善相, and anyone whose class becomes 42.
-- Side effect [G-minor]: 0x418c99 sets the strategy ctx caster and the "current unit" pid (0x4b5df0+4) for every processed unit, so after
-  the phase start the selector 0x400..0x402 "current unit" is the last on-map unit of that side. Not reproduced: `_phase_skills`
-  leaves `current_unit` alone.
+- At phase start, 0x418c99 records each processed unit as the strategy caster at 0x4b5df0+4.
+  The last such unit supplies selector 0x403 for battle item rewards. The port records this in `combat_actor_pid`.
 
 ##### B1 F2. Critical-hit shout (0x40582c) — PORTED [C] (battle_actions.gd `_crit_shout`)
 Original (CCZ): after a strike whose first target got a critical (ctx+0x604), if chance(25), the attacker says its critical line:
@@ -947,7 +946,7 @@ Notation used below:
 | 0x411421 | 0x4112e9 op 0x36 test_attr, attr 7 (unit HP) | call 4d3197 (unit address helper, replaces imul/add) | test_attr attr 7 | PORTED | battle/battle_attrs.gd:21-26 (no unit → 0xff) |
 | 0x41211b | 0x412006 op 0x38 set_attr, attr 7 op 2 (HP −= v saturating) | call 4d3197 (helper) | set_attr unit HP | PORTED | battle_attrs.gd:39-50 |
 | 0x412170 | set_attr: after attr 7, unit HP ≤ 0 → kill 0x4121b0 | call 4d3197 (helper) | set_attr kill | PORTED | battle_attrs.gd:45-50 |
-| 0x4121b5 | 0x4121b0 script kill helper (→ 0x441744(0,0)) | call 4d67b8: EV[10] = 1 before the kill | "a unit fell" signal for the S_23..S_57 sections "合并所有HP0撤退" | PORTED | battle_attrs.gd `set_attr`, battle_unit_ops.gd op 0x4d and op 0x78 field 33 (`ScriptHost.unit_hp_written`, 0x4d0653 → 0x4d678c, signed HP ≤ 0) → battle_actions.gd `unit_defeated`: EV[10] = 1, then RemoveUnit (no blinks or SE of its own) |
+| 0x4121b5 | 0x4121b0 script kill helper (→ 0x441744(0,0)) | call 4d67b8: EV[10] = 1 before the kill | "a unit fell" signal for the S_23..S_57 sections "合并所有HP0撤退" | PORTED | `BattleActions.unit_defeated` sets EV[10] even for hidden units and only removes units on the map. Called by `BattleAttrs.set_attr` for attr 7, op 0x4d, and `BattleStage.unit_hp_written` for op 0x78 field 33 (0x4d0653 → 0x4d678c, signed HP ≤ 0). The VM awaits completion of the retreat. |
 | 0x413a87 | 0x413a57 op 0x16 info | data ref: chronicle buffer object 0x4d1050 (+0xc buffer, length EV[4094]) | 史录 chronicle | PORTED | core/script_host.gd:283-290, core/game.gd `add_history`, ui/history_window.gd |
 | 0x413aa1 | op 0x16, category byte EV[4095] == 0xff | call 4d1679: replace the chronicle entry whose leading number equals the text's number; text that is only the number deletes the entry; **no entry → nothing added** | 史录 replace | PORTED | core/game.gd `add_history` (no match → nothing) |
 | 0x413adc | op 0x16, category ≠ 0 | call 4d0f9b (strlen): append "&"+cat+text unconditionally (until 0x56b800), length += len+2 | 史录 append | PORTED | game.gd `add_history` (appends duplicates) |
@@ -1032,7 +1031,7 @@ MovePoints(person) = min(class.move + EquipBonus(7), 255) + 1 when: person[dyn7]
 
 ##### B2 E. Level-up changes (0x4073b8) — sites 0x4073c9, 0x407471, 0x407492 [C]
 Per LevelUp(n) call, in this order:
-1. `bonus_stat = rand(5)` (MSVC rand % 5, drawn for every person — keeps RNG parity).
+1. `bonus_stat = rand(5)` (the normal 15-bit sample modulo 5, drawn for every person — keeps RNG parity).
 2. For i in 0..6: g = class growth; i ≤ 4: jitter for members (+0x2a == 0) when the bonus counter is 0, grade, counter
    (as the port does). i ∈ {5, 6}: if person+0x2a == 0 (party member) and mp_base ≠ 1:
    `g −= penalty(i)` (signed; may go negative and then lowers the base), where penalty (0x4d806a):
@@ -2020,7 +2019,7 @@ design) · N/A 17 · FALSE 2. At the audit: PORTED 9 · PARTIAL 2 · MISSING 25.
 | 0x479c31 | 0x479bf1: hides the floating windows (info window, overview, map) at phase changes (callers 0x44ec24, 0x44f012) | the freed bytes now also ShowWindow([0x4d1050] = 历史情报 text panel, SW_HIDE) | none (modal in practice) | N/A | port windows are modal |
 | 0x47c8b6 | 0x47c883: dirty-rect bookkeeping of a drawing surface; immediate mode ([0x4bc018] == 0) blits at once via 0x47c966 | jmp 0x4d418e: first InvalidateRect(whole client of [0x4bbec0], FALSE) (0x4d41a6), then 0x47c966 | forces WM_PAINT so the mod's paint-hook overlays (duel portraits 0x4d4315) are redrawn | N/A | Win32 repaint plumbing |
 | 0x47ca76 | 0x47c966: blit of a surface to its window (BitBlt 0x47f41b) | jmp 0x4d4f20: while [0x4cf61c] ≠ 0 (only during duel op 0x62 = 0x4490da, set/cleared at 0x406d52) TransparentBlt the two 80×80 sge 2301+face duel portraits [0x4cf600]/[0x4cf604] at ([0x4cf60c],[0x4cf610]) / ([0x4cf614],[0x4cf618]) over the blitted image | duel portraits stay in colour over the result screen | PORTED | duel_layer.gd:768 draws both small portraits in colour every frame, also after result() (:683) greys the loser sprite |
-| 0x47fb14 | 0x47fb13 rand(n) = MSVC rand() % n | jmp 0x4d966f: if [0x55ad00] ≠ 0 a deterministic sequence (r = s % (n+1); s = (s + r) % 100) | — | N/A | dead: [0x55ad00] is written only at 0x4dbe82 from checkbox 1007 of 环境设定, which the KANKYOU template does not contain (GetDlgItem → NULL → 0); no script writes 0x55ad00. Port rules.gd:9 = plain rand, matching the shipped behaviour |
+| 0x47fb14 | 0x47fb13 rand(n) uses the 15-bit sample from 0x47fae7 modulo n for n ≥ 2 | jmp 0x4d966f: if [0x55ad00] ≠ 0 a deterministic sequence (r = s % (n+1); s = (s + r) % 100) | — | N/A | dead: [0x55ad00] is written only at 0x4dbe82 from checkbox 1007 of 环境设定, which the KANKYOU template does not contain (GetDlgItem → NULL → 0); no script writes 0x55ad00. Port: Rules.rand uses the normal 32-bit state update and 15-bit sample (rules.md §2.3) |
 | 0x47fb37 | 0x47fb32 chance(p) = rand(100) < p | jmp 0x4d96bd: if [0x55ad00] ≠ 0 LCG s = (s·0x204fb + 0x392) % 0x2e7, true iff p·0x2e6 ≥ s·100 | — | N/A | dead (as above); port rules.gd:15 |
 | 0x483bdc | 0x483bb8: CRT __heap_init (HeapCreate + small-block heap 0x483ea0) | `mov [0x4d0048], edx; add [0x4d004c], edx`: takes the 72-byte person table (1024 × 0x48) from the heap region and stores its base | mod person table allocation | N/A | port: mem.gd:10/16 places the table at 0x01000000 with the pointer at 0x4d0048 |
 | 0x483be2 | same | `add [0x4d004c], 0x12000` (end of the 0x12000-byte table; 0x4d004c is not read by code) | same | N/A | as above |

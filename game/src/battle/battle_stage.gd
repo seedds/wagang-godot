@@ -65,6 +65,8 @@ var field_ops: BattleFieldOps
 var _restore: Dictionary = {}
 var _in_checkpoint := false
 var current_unit: BUnit
+## Battle script context +4 (0x4b5df0): the recorded attacker or strategy caster's person id.
+var combat_actor_pid := -1
 var range_unit: BUnit        # [0x4dc7dd]: the unit whose move range the player opened last (0x43d5f3)
 var terrain_changes: Array = []
 var _occ: Dictionary = {}    # cell → unit, see unit_at
@@ -336,8 +338,10 @@ func open_menu() -> void:
 
 func op_change_scene(ins: Dictionary) -> void:
 	var mode := arg(ins, 0)
+	Rules.seed_scene(mode)
 	Mem.w8(Addr.SCENE_MODE, mode)        # scene object {mode, value}: mode 3 = the battlefield (0x40b922)
 	if mode == 3:
+		combat_actor_pid = -1             # 0x44d7b3 resets the battle script context
 		var v := arg(ins, 4)
 		if v == 0xffff:
 			v = 0
@@ -481,9 +485,13 @@ func on_field_written(_field: int, _id: int) -> void:
 
 
 func unit_hp_written(pid: int) -> void:
+	# 0x4d6790 uses the same raw PID lookup as the 0x78 field address.
 	var s := BUnit.slot_of(pid)
 	if s >= 0 and Mem.r32s(Mem.unit_addr(s) + 0x10) <= 0:
-		await actions.unit_defeated(units[s])
+		var u := units[s]
+		if u.state == BUnit.STATE_ON_MAP:
+			u.extra["dying"] = true
+		await actions.unit_defeated(u)
 
 
 ## 0x40b922: the scene object (0x4ac63c) is in mode 3, i.e. from change_scene 3 (the battlefield) on. Before it
@@ -682,12 +690,9 @@ func op_test_units_in_area(ins: Dictionary) -> bool:
 	return Game.compare(cnt, arg(ins, 1), arg(ins, 2))
 
 
-## op 0x36: attribute test of a person/unit (attr ids per op 0x38 table).
+## op 0x36: test a base stat, unit HP, or a consumable stack count.
 func op_test_attr(ins: Dictionary) -> bool:
-	var v := BattleAttrs.get_attr(self, arg(ins, 0), arg(ins, 1))
-	if v < 0:
-		return false
-	return Game.compare(v, arg(ins, 2), arg(ins, 3))
+	return BattleAttrs.test_attr(self, arg(ins, 0), arg(ins, 1), arg(ins, 2), arg(ins, 3))
 
 
 func op_set_attr(ins: Dictionary) -> void:
@@ -696,11 +701,20 @@ func op_set_attr(ins: Dictionary) -> void:
 
 
 # ------------------------------------------------------------------ texts / UI ops
-## op 0x3d's flag in a battle (0x45991b): the person's unit (on the map with HP; 0x400.. = the current unit)
-## cheers (SE 8), SE 14, and the item's icon rises over it for 8 ticks; 5 more ticks.
+## op 0x3d (0x45991b): the active unit selected by the script cheers (SE 8), SE 14 plays, and the item's
+## icon rises over the unit for 8 ticks, then stays for 5 more ticks.
 func get_item_show(pid: int, iid: int) -> void:
-	var u: BUnit = current_unit if pid >= 0x400 and pid <= 0x403 else (unit_by_pid(pid) if pid < 0x200 else null)
-	if u == null or u.state != BUnit.STATE_ON_MAP or u.hp <= 0 or Game.instant:
+	var u: BUnit
+	if pid == 0x403:
+		for candidate in units:
+			if candidate.exists() and candidate.pid == combat_actor_pid and candidate.state != BUnit.STATE_NONE:
+				u = candidate
+				break
+	elif pid >= 0x400 and pid <= 0x402:
+		u = current_unit
+	elif pid < 0x200:
+		u = unit_by_pid(pid)
+	if u == null or not u.active() or Game.instant:
 		return
 	await unit_ops.op_unit_status({"args": [u.pid, 1, 0, 0]})
 	Audio.se(14)
@@ -810,6 +824,7 @@ func save_state() -> Dictionary:
 		"turn_limit": turn_limit, "boss": boss_pid, "leader": leader_pid, "climate": climate,
 		"weather_level": weather_level, "deploy": deploy, "field_ready": field_ready,
 		"victory_text": victory_text, "goal_text": goal_text, "bgm": Audio.current_track,
+		"combat_actor_pid": combat_actor_pid,
 		"terrain_changes": terrain_changes.map(func(e: Dictionary) -> Dictionary:
 			var c := e.duplicate()
 			c.erase("node")
@@ -825,6 +840,7 @@ func _apply_restore() -> void:
 	_restore = {}
 	if d.get("kind", "") != "battle":
 		return
+	Rules.seed_scene(Mem.r8(Addr.SCENE_MODE))
 	BUnit.gen += 1      # the units came back with the memory: the occupancy caches (Skills, unit_at) are stale
 	vm.scene = int(d.get("scene", 0))
 	turn = int(d.get("turn", 1))
@@ -836,6 +852,7 @@ func _apply_restore() -> void:
 	leader_pid = int(d.get("leader", -1))
 	climate = int(d.get("climate", 0))
 	weather_level = int(d.get("weather_level", 1))
+	combat_actor_pid = int(d.get("combat_actor_pid", -1))
 	deploy = d.get("deploy", deploy)
 	victory_text = str(d.get("victory_text", ""))
 	goal_text = str(d.get("goal_text", ""))

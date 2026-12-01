@@ -18,6 +18,7 @@ var _msg := 0
 var _move := 0
 var _skin := 0
 var _combo := false
+var _highlighted_skin := 0
 var _saved := false
 
 
@@ -69,7 +70,7 @@ func _draw_dialog() -> void:
 		draw_rect(lr, UIStyle.BORDER_IN, false, 1.0)
 		for i in Settings.SKINS.size():
 			var rr := Rect2(lr.position + Vector2(0, box.size.y * i), box.size)
-			if i == _skin:
+			if i == _highlighted_skin:
 				draw_rect(rr, UIStyle.HILITE)
 			if hovered(["skin", i]):
 				draw_rect(rr, HOVER)
@@ -109,6 +110,12 @@ func _on_hit(key: Variant) -> void:
 	if _combo and k[0] != "skin":
 		_combo = false
 		return
+	var focus_key: Array = ["combo", -1] if k[0] == "skin" else k
+	var stops := focus_stops()
+	for i in stops.size():
+		if stops[i]["key"] == focus_key:
+			focus = i
+			break
 	match k[0]:
 		"bit":
 			_bits ^= int(k[1])
@@ -119,7 +126,8 @@ func _on_hit(key: Variant) -> void:
 		"move":
 			_move = int(k[1])
 		"combo":
-			_combo = not _combo
+			_highlighted_skin = _skin
+			_combo = true
 		"skin":
 			# CBN_SELENDOK: the window shows the pattern at once
 			_skin = int(k[1])
@@ -151,10 +159,14 @@ func _finish(ok: bool) -> void:
 		Mem.w32(Settings.SKIN, _skin)
 	Settings.save_file(skin_changed)
 	_saved = true
-	close()
+	super.close()
 
 
 func close() -> void:
+	if _combo:
+		_combo = false
+		queue_redraw()
+		return
 	if not _saved:
 		_saved = true
 		Settings.save_file(false)        # Esc / right click = 取消, which writes the file too
@@ -178,13 +190,34 @@ func focus_stops() -> Array:
 
 
 func _on_combo_key(_stop: Dictionary, d: int) -> void:
+	if _combo:
+		_highlighted_skin = clampi(_highlighted_skin + d, 0, Settings.SKINS.size() - 1)
+		return
 	var to := clampi(_skin + d, 0, Settings.SKINS.size() - 1)
 	if to != _skin:
 		_on_hit(["skin", to])
 
 
+func _dialog_key(ev: InputEvent) -> bool:
+	if ev is InputEventKey and focus_stops()[focus]["kind"] == "combo":
+		var k := ev as InputEventKey
+		if k.keycode in [KEY_SPACE, KEY_F4] or (k.alt_pressed and k.keycode in [KEY_UP, KEY_DOWN]):
+			focus_shown = true
+			if _combo:
+				_on_hit(["skin", _highlighted_skin])
+			else:
+				_on_hit(["combo", -1])
+			return true
+		if _combo and k.keycode == KEY_TAB:
+			_on_hit(["skin", _highlighted_skin])
+	return super._dialog_key(ev)
+
+
 func _on_key(ev: InputEvent) -> bool:
 	if ev.is_action_pressed("ui_accept"):
+		if _combo:
+			_on_hit(["skin", _highlighted_skin])
+			return true
 		_apply()
 		_finish(true)
 		return true
